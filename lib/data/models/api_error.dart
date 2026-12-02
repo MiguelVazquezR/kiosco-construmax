@@ -47,15 +47,11 @@ class ApiError implements Exception {
   static const String throttleMessage =
       'Demasiados intentos. Espera unos segundos e intenta de nuevo.';
 
-  factory ApiError.unreachable([String? message]) => ApiError(
-    statusCode: 0,
-    message: message ?? unreachableMessage,
-  );
+  factory ApiError.unreachable([String? message]) =>
+      ApiError(statusCode: 0, message: message ?? unreachableMessage);
 
-  factory ApiError.throttled([String? message]) => ApiError(
-    statusCode: 429,
-    message: message ?? throttleMessage,
-  );
+  factory ApiError.throttled([String? message]) =>
+      ApiError(statusCode: 429, message: message ?? throttleMessage);
 
   /// Builds an error from a decoded JSON body (or any other payload).
   factory ApiError.fromResponse(int statusCode, dynamic data) {

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../data/models/kiosk_context.dart';
+import '../data/models/punch_not_allowed.dart';
 import '../state/kiosk_controller.dart';
 import 'kiosk_theme.dart';
 import 'widgets/already_registered_overlay.dart';
 import 'widgets/banners.dart';
 import 'widgets/camera_card.dart';
 import 'widgets/clock_header.dart';
+import 'widgets/identified_person_bar.dart';
 import 'widgets/keypad_card.dart';
 import 'widgets/method_selector.dart';
 import 'widgets/processing_overlay.dart';
@@ -102,6 +104,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
                     AlreadyRegisteredOverlay(
                       rejection: _controller.punchNotAllowed!,
                       onDismiss: _controller.dismissPunchNotAllowed,
+                      onClose: _controller.closePunchNotAllowed,
                     ),
                   // Last, so it sits above the success and rejection dialogs.
                   if (_controller.isSubmitting) const ProcessingOverlay(),
@@ -149,6 +152,28 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Extra height the type column needs to host the identified-person bar
+  /// (§6.5) above the grid without squeezing the six tiles below their floor.
+  static const double _personBarMinTypeHeight = 300;
+
+  /// Collaborator to keep on screen after a rejection (§6.5). It is hidden
+  /// while the rejection dialog is open, because the modal already names them.
+  PunchNotAllowed? get _identifiedPerson {
+    if (_controller.punchNotAllowed != null) return null;
+    final person = _controller.identifiedPerson;
+
+    return person != null && person.hasPerson ? person : null;
+  }
+
+  Widget _buildPersonBar(PunchNotAllowed person) {
+    return IdentifiedPersonBar(
+      person: person,
+      onCancel: _controller.isSubmitting
+          ? null
+          : _controller.cancelIdentifiedPerson,
+    );
+  }
+
   Widget _buildReady() {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -183,7 +208,23 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
           );
         }
 
-        final types = _buildTypeSection();
+        // The bar sits above the step-1 title; on a short screen the six tiles
+        // would not fit under it, so it moves to the identification column,
+        // which always has slack (§6.5).
+        final person = _identifiedPerson;
+        final typeSpace = isWide
+            ? constraints.maxHeight - KioskSpacing.pageLandscape.vertical
+            : (constraints.maxHeight -
+                      KioskSpacing.pagePortrait.vertical -
+                      KioskSpacing.md) *
+                  0.46;
+        final barInTypes =
+            person != null && typeSpace >= _personBarMinTypeHeight;
+
+        final types = _buildTypeSection(barInTypes ? person : null);
+        final personPanel = _buildIdentificationSection(
+          barInTypes ? null : person,
+        );
 
         if (isWide) {
           return Padding(
@@ -193,7 +234,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
               children: [
                 Expanded(flex: 56, child: types),
                 const SizedBox(width: KioskSpacing.xl),
-                Expanded(flex: 44, child: identification),
+                Expanded(flex: 44, child: personPanel),
               ],
             ),
           );
@@ -205,7 +246,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
             children: [
               Expanded(flex: 46, child: types),
               const SizedBox(height: KioskSpacing.md),
-              Expanded(flex: 54, child: identification),
+              Expanded(flex: 54, child: personPanel),
             ],
           ),
         );
@@ -213,7 +254,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildTypeSection() {
+  Widget _buildTypeSection(PunchNotAllowed? person) {
     final selected = _controller.selectedType;
 
     return LayoutBuilder(
@@ -226,6 +267,10 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (person != null) ...[
+              _buildPersonBar(person),
+              const SizedBox(height: KioskSpacing.xs),
+            ],
             Row(
               children: [
                 const Expanded(
@@ -279,7 +324,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildIdentificationSection() {
+  Widget _buildIdentificationSection([PunchNotAllowed? person]) {
     final error = _controller.errorMessage;
     final statusText = _controller.isLocating ? 'Obteniendo ubicación…' : null;
 
@@ -329,6 +374,10 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (person != null) ...[
+          _buildPersonBar(person),
+          const SizedBox(height: KioskSpacing.sm),
+        ],
         if (error != null) ...[
           ErrorBanner(message: error),
           const SizedBox(height: 12),

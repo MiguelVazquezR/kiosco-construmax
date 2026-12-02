@@ -10,6 +10,7 @@ import 'package:kiosco/state/kiosk_controller.dart';
 import 'package:kiosco/ui/kiosk_screen.dart';
 import 'package:kiosco/ui/kiosk_theme.dart';
 import 'package:kiosco/ui/widgets/camera_card.dart';
+import 'package:kiosco/ui/widgets/identified_person_bar.dart';
 import 'package:kiosco/ui/widgets/keypad_card.dart';
 
 import 'support/camera_fakes.dart';
@@ -96,6 +97,12 @@ Future<void> tapTextScrolling(WidgetTester tester, String label) async {
   await tapText(tester, label);
 }
 
+/// How many punch types the grid renders dimmed (`allowed: false`).
+int dimmedTiles(WidgetTester tester) => tester
+    .widgetList<Opacity>(find.byType(Opacity))
+    .where((widget) => widget.opacity == 0.45)
+    .length;
+
 void main() {
   group('waiting view', () {
     testWidgets('shows the clock, the kiosk name and the punch types', (
@@ -112,6 +119,8 @@ void main() {
           find.text('Selecciona el tipo de fichaje para comenzar.'),
           findsOneWidget,
         );
+        // Nobody is identified yet: no person bar above the type selector.
+        expect(find.text(IdentifiedPersonBar.cancelLabel), findsNothing);
       });
     });
 
@@ -245,7 +254,10 @@ void main() {
         expect(find.text('¡Registro exitoso!'), findsOneWidget);
         expect(find.text('Ana Torres'), findsOneWidget);
         expect(find.text('Entrada · 08:03'), findsOneWidget);
-        expect(find.text('Siguiente sugerido: Inicio de comida'), findsOneWidget);
+        expect(
+          find.text('Siguiente sugerido: Inicio de comida'),
+          findsOneWidget,
+        );
         expect(
           find.text('Esta ventana se cierra automáticamente en unos segundos.'),
           findsOneWidget,
@@ -355,13 +367,53 @@ void main() {
         expect(find.text('Entrada · Registrado a las 09:14'), findsOneWidget);
         // The server message already asks for another type: no repeated hint.
         expect(find.text(PunchNotAllowed.hint), findsNothing);
-        expect(find.textContaining('Ya registraste tu entrada'), findsOneWidget);
+        expect(
+          find.textContaining('Ya registraste tu entrada'),
+          findsOneWidget,
+        );
+        // Who the rejected punch belongs to, as sent by the server.
+        expect(find.text('Persona detectada'), findsOneWidget);
+        expect(find.text('Ana Torres'), findsOneWidget);
+        expect(find.text('N.º EMP-0001'), findsOneWidget);
 
         await tapText(tester, 'Elegir otro registro');
 
         expect(find.text('Ese registro ya se realizó'), findsNothing);
         expect(find.text('En espera'), findsOneWidget);
         expect(controller.selectedType, isNull);
+        // "Elegir otro registro" keeps the dimmed sequence as a hint.
+        expect(dimmedTiles(tester), greaterThan(0));
+      }, api: api);
+    });
+
+    testWidgets('Volver al inicio restores the untouched waiting view', (
+      tester,
+    ) async {
+      final api = FakeKioskApi(punchError: punchNotAllowedError());
+
+      await withKiosk(tester, (controller) async {
+        await tapText(tester, 'Entrada');
+        await tapText(tester, 'Con mi número de empleado');
+        await tapDigits(tester, ['1', '0', '0']);
+        await tapText(tester, 'Registrar');
+
+        await tapText(tester, 'Volver al inicio');
+
+        expect(find.text('Ese registro ya se realizó'), findsNothing);
+        expect(find.text('Ana Torres'), findsNothing);
+        expect(find.text('En espera'), findsOneWidget);
+        expect(controller.options, isEmpty);
+        // Nothing is dimmed any more: every type is selectable.
+        expect(dimmedTiles(tester), 0);
+
+        final calls = api.punchCalls;
+
+        await tapText(tester, 'Entrada');
+
+        // The punch flow starts over instead of re-opening the dialog.
+        expect(find.text('Con mi número de empleado'), findsOneWidget);
+        expect(find.text('Ese registro ya se realizó'), findsNothing);
+        expect(api.punchCalls, calls);
       }, api: api);
     });
 
@@ -384,6 +436,49 @@ void main() {
 
         expect(find.text('Ese registro ya se realizó'), findsOneWidget);
         expect(api.punchCalls, calls);
+      }, api: api);
+    });
+
+    testWidgets('the identified person stays above the type selector', (
+      tester,
+    ) async {
+      final api = FakeKioskApi(punchError: punchNotAllowedError());
+
+      await withKiosk(tester, (controller) async {
+        await tapText(tester, 'Entrada');
+        await tapText(tester, 'Con mi número de empleado');
+        await tapDigits(tester, ['1', '0', '0']);
+        await tapText(tester, 'Registrar');
+        await tapText(tester, 'Elegir otro registro');
+
+        // Step 1 keeps naming who the rejected punch belongs to.
+        expect(find.text(IdentifiedPersonBar.caption), findsOneWidget);
+        expect(find.text('Ana Torres'), findsOneWidget);
+        expect(find.text('N.º EMP-0001'), findsOneWidget);
+        expect(find.text(IdentifiedPersonBar.cancelLabel), findsOneWidget);
+        // The bar sits above the "1. Elige el tipo de fichaje" title.
+        expect(
+          tester.getTopLeft(find.text('Ana Torres')).dy,
+          lessThan(
+            tester.getTopLeft(find.text('1. Elige el tipo de fichaje')).dy,
+          ),
+        );
+        expect(dimmedTiles(tester), greaterThan(0));
+
+        await tapText(tester, IdentifiedPersonBar.cancelLabel);
+
+        // "No registrar nada": pristine waiting view, no left-over person.
+        expect(find.text(IdentifiedPersonBar.caption), findsNothing);
+        expect(find.text('Ana Torres'), findsNothing);
+        expect(find.text('N.º EMP-0001'), findsNothing);
+        expect(find.text('En espera'), findsOneWidget);
+        expect(dimmedTiles(tester), 0);
+
+        // The next collaborator starts from scratch, with no dialog.
+        await tapText(tester, 'Entrada');
+
+        expect(find.text('Con mi número de empleado'), findsOneWidget);
+        expect(find.text('Ese registro ya se realizó'), findsNothing);
       }, api: api);
     });
   });
@@ -520,6 +615,29 @@ void main() {
         expect(find.text('Registrar'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }, size: const Size(1024, 600));
+    });
+
+    testWidgets('the person bar fits a phone after a rejection', (
+      tester,
+    ) async {
+      final api = FakeKioskApi(punchError: punchNotAllowedError());
+
+      await withKiosk(
+        tester,
+        (controller) async {
+          await tapText(tester, 'Entrada');
+          await tapTextScrolling(tester, 'Con mi número de empleado');
+          await tapDigits(tester, ['1', '0', '0']);
+          await tapText(tester, 'Registrar');
+          await tapTextScrolling(tester, 'Elegir otro registro');
+
+          expect(find.text(IdentifiedPersonBar.cancelLabel), findsOneWidget);
+          expect(find.text('Ana Torres'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+        api: api,
+        size: const Size(360, 640),
+      );
     });
   });
 

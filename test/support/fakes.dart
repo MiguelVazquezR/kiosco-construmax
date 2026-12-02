@@ -56,8 +56,7 @@ const List<PunchOption> sampleOptions = [
     type: 'check_in',
     label: 'Entrada',
     allowed: false,
-    reason:
-        'Ya registraste tu entrada a las 09:14. Selecciona otro tipo de registro.',
+    reason: 'Ya registraste tu entrada a las 09:14. Selecciona otro tipo de registro.',
     lastRegisteredAt: '09:14',
   ),
   PunchOption(type: 'lunch_start', label: 'Inicio de comida', allowed: true),
@@ -79,18 +78,18 @@ const List<PunchOption> sampleOptions = [
 
 /// The `422 attendance_punch_not_allowed` body of the specification (§3.5).
 const Map<String, dynamic> punchNotAllowedPayload = {
-  'message':
-      'Ya registraste tu entrada a las 09:14. Selecciona otro tipo de registro.',
+  'message': 'Ya registraste tu entrada a las 09:14. Selecciona otro tipo de registro.',
   'code': 'attendance_punch_not_allowed',
   'type': 'check_in',
   'last_registered_at': '09:14',
+  'user_name': 'Ana Torres',
+  'employee_number': 'EMP-0001',
   'options': [
     {
       'type': 'check_in',
       'label': 'Entrada',
       'allowed': false,
-      'reason':
-          'Ya registraste tu entrada a las 09:14. Selecciona otro tipo de registro.',
+      'reason': 'Ya registraste tu entrada a las 09:14. Selecciona otro tipo de registro.',
       'last_registered_at': '09:14',
     },
     {
@@ -228,7 +227,9 @@ class FakeKioskApi implements KioskApi {
 }
 
 class FakeIdentityService implements DeviceIdentityService {
-  FakeIdentityService({this.identity = const DeviceIdentity(key: 'device-1', name: 'SM-T500')});
+  FakeIdentityService({
+    this.identity = const DeviceIdentity(key: 'device-1', name: 'SM-T500'),
+  });
 
   DeviceIdentity identity;
   int calls = 0;
@@ -242,7 +243,11 @@ class FakeIdentityService implements DeviceIdentityService {
 
 class FakeLocationService implements LocationService {
   FakeLocationService({
-    this.fix = const GpsFix(latitude: -12.0464, longitude: -77.0428, accuracy: 6),
+    this.fix = const GpsFix(
+      latitude: -12.0464,
+      longitude: -77.0428,
+      accuracy: 6,
+    ),
     this.permission = true,
     this.serviceEnabled = true,
   });

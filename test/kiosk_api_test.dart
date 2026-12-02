@@ -68,8 +68,10 @@ void main() {
 
       final ping = await _apiWith(adapter).ping();
 
-      expect(adapter.requests.single.uri.toString(),
-          'https://erp.test/api/v1/kiosk/ping');
+      expect(
+        adapter.requests.single.uri.toString(),
+        'https://erp.test/api/v1/kiosk/ping',
+      );
       expect(ping.serverTime, DateTime.parse('2026-11-07T13:05:00-05:00'));
       expect(ping.device?.name, 'Tablet Recepción');
     });
@@ -176,7 +178,8 @@ void main() {
     test('keeps the code and body of a punch rejection', () async {
       final adapter = _ScriptedAdapter(
         (_) async => _json({
-          'message': 'Ya registraste tu entrada a las 09:14. '
+          'message':
+              'Ya registraste tu entrada a las 09:14. '
               'Selecciona otro tipo de registro.',
           'code': 'attendance_punch_not_allowed',
           'type': 'check_in',

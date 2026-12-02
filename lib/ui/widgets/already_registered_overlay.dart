@@ -10,10 +10,16 @@ class AlreadyRegisteredOverlay extends StatelessWidget {
     super.key,
     required this.rejection,
     required this.onDismiss,
+    required this.onClose,
   });
 
   final PunchNotAllowed rejection;
+
+  /// "Elegir otro registro": back to step 1 with the daily state still applied.
   final VoidCallback onDismiss;
+
+  /// "Volver al inicio": back to the plain waiting view, nothing dimmed.
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +64,10 @@ class AlreadyRegisteredOverlay extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: KioskSpacing.sm),
+                  if (rejection.hasPerson) ...[
+                    _PersonBlock(rejection: rejection),
+                    const SizedBox(height: KioskSpacing.sm),
+                  ],
                   Text(
                     rejection.message,
                     textAlign: TextAlign.center,
@@ -106,11 +116,74 @@ class AlreadyRegisteredOverlay extends StatelessWidget {
                       child: const Text('Elegir otro registro'),
                     ),
                   ),
+                  const SizedBox(height: KioskSpacing.xs),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: onClose,
+                      child: const Text('Volver al inicio'),
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Who the kiosk identified: the collaborator the rejected punch belongs to.
+class _PersonBlock extends StatelessWidget {
+  const _PersonBlock({required this.rejection});
+
+  final PunchNotAllowed rejection;
+
+  @override
+  Widget build(BuildContext context) {
+    final employeeNumber = rejection.employeeNumber;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: KioskSpacing.md,
+        vertical: KioskSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: KioskColors.background,
+        borderRadius: KioskRadius.bannerRadius,
+        border: Border.all(color: KioskColors.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Persona detectada',
+            textAlign: TextAlign.center,
+            style: KioskText.caption,
+          ),
+          if (rejection.userName.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              rejection.userName,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: KioskColors.textPrimary,
+              ),
+            ),
+          ],
+          if (employeeNumber != null && employeeNumber.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              'N.º $employeeNumber',
+              textAlign: TextAlign.center,
+              style: KioskText.secondary,
+            ),
+          ],
+        ],
       ),
     );
   }

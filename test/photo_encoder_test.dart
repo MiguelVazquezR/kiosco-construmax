@@ -10,7 +10,13 @@ Uint8List _jpegOf(int width, int height, {bool noisy = false}) {
   if (noisy) {
     for (var y = 0; y < height; y++) {
       for (var x = 0; x < width; x++) {
-        image.setPixelRgb(x, y, (x * 37 + y * 11) % 256, (x * 17) % 256, (y * 29) % 256);
+        image.setPixelRgb(
+          x,
+          y,
+          (x * 37 + y * 11) % 256,
+          (x * 17) % 256,
+          (y * 29) % 256,
+        );
       }
     }
   } else {

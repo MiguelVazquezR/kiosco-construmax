@@ -342,6 +342,9 @@ void main() {
       expect(controller.punchNotAllowed?.title, 'Ese registro ya se realizó');
       expect(controller.punchNotAllowed?.lastRegisteredAt, '09:14');
       expect(controller.punchNotAllowed?.options, hasLength(6));
+      // Who the rejected punch belongs to (§3.5).
+      expect(controller.punchNotAllowed?.userName, 'Ana Torres');
+      expect(controller.punchNotAllowed?.employeeNumber, 'EMP-0001');
       // A business rejection is a dialog, never the red banner.
       expect(controller.errorMessage, isNull);
       // Back to step 1 with the dimmed grid still available.
@@ -378,6 +381,96 @@ void main() {
       controller.dispose();
     });
 
+    test('closing the dialog drops the dimmed sequence', () async {
+      final api = FakeKioskApi(punchError: punchNotAllowedError());
+      final controller = makeController(api: api);
+      await controller.start();
+      controller.selectType(demoPunchTypes.first);
+      await controller.selectMethod(IdentificationMethod.employeeNumber);
+      controller.appendKey('EMP-0100');
+      await controller.submitEmployeeNumber();
+
+      await controller.closePunchNotAllowed();
+
+      expect(controller.punchNotAllowed, isNull);
+      expect(controller.selectedType, isNull);
+      expect(controller.method, isNull);
+      expect(controller.employeeNumber, isEmpty);
+      expect(controller.errorMessage, isNull);
+      expect(controller.isWaiting, isTrue);
+      // "Volver al inicio": the grid no longer dims any type.
+      expect(controller.options, isEmpty);
+
+      controller.dispose();
+    });
+
+    test('the identified person survives until "No registrar nada"', () async {
+      final api = FakeKioskApi(punchError: punchNotAllowedError());
+      final controller = makeController(api: api);
+      await controller.start();
+      controller.selectType(demoPunchTypes.first);
+      await controller.selectMethod(IdentificationMethod.employeeNumber);
+      controller.appendKey('EMP-0100');
+      await controller.submitEmployeeNumber();
+
+      await controller.dismissPunchNotAllowed();
+
+      // "Elegir otro registro": step 1 still knows who the rejection named.
+      expect(controller.punchNotAllowed, isNull);
+      expect(controller.identifiedPerson?.userName, 'Ana Torres');
+      expect(controller.identifiedPerson?.employeeNumber, 'EMP-0001');
+      expect(controller.options, hasLength(6));
+
+      await controller.cancelIdentifiedPerson();
+
+      expect(controller.identifiedPerson, isNull);
+      expect(controller.isWaiting, isTrue);
+      expect(controller.errorMessage, isNull);
+      // "No registrar nada": pristine waiting view, nothing dimmed.
+      expect(controller.options, isEmpty);
+
+      controller.dispose();
+    });
+
+    test('a keypad rejection falls back to the typed number', () async {
+      final api = FakeKioskApi(
+        punchError: ApiError.fromResponse(422, {
+          'message': 'Ya registraste tu entrada a las 09:14.',
+          'code': ApiError.punchNotAllowedCode,
+          'type': 'check_in',
+          'last_registered_at': '09:14',
+        }),
+      );
+      final controller = makeController(api: api);
+      await controller.start();
+      controller.selectType(demoPunchTypes.first);
+      await controller.selectMethod(IdentificationMethod.employeeNumber);
+      controller.appendKey('EMP-0100');
+
+      await controller.submitEmployeeNumber();
+
+      expect(controller.punchNotAllowed?.userName, isEmpty);
+      expect(controller.punchNotAllowed?.employeeNumber, 'EMP-0100');
+
+      controller.dispose();
+    });
+
+    test('face: the rejection names the identified collaborator', () async {
+      final api = FakeKioskApi(facePunchError: punchNotAllowedError());
+      final controller = makeController(api: api);
+      await controller.start();
+      controller.selectType(demoPunchTypes.first);
+      await controller.selectMethod(IdentificationMethod.face);
+
+      await controller.submitFace();
+
+      expect(api.facePunchCalls, 1);
+      expect(controller.punchNotAllowed?.userName, 'Ana Torres');
+      expect(controller.punchNotAllowed?.employeeNumber, 'EMP-0001');
+
+      controller.dispose();
+    });
+
     test('a disabled type explains itself without a request', () async {
       final api = FakeKioskApi(punchError: punchNotAllowedError());
       final controller = makeController(api: api);
@@ -394,38 +487,42 @@ void main() {
       expect(api.punchCalls, calls);
       expect(controller.punchNotAllowed?.type, 'check_in');
       expect(controller.punchNotAllowed?.lastRegisteredAt, '09:14');
-      expect(
-        controller.punchNotAllowed?.title,
-        'Ese registro ya se realizó',
-      );
+      expect(controller.punchNotAllowed?.title, 'Ese registro ya se realizó');
+      // The dialog keeps naming the collaborator identified a moment ago.
+      expect(controller.punchNotAllowed?.userName, 'Ana Torres');
 
       controller.dispose();
     });
 
-    test('a disabled type without last punch uses the generic wording',
-        () async {
-      final api = FakeKioskApi(punchError: punchNotAllowedError());
-      final controller = makeController(api: api);
-      await controller.start();
-      controller.selectType(demoPunchTypes.first);
-      await controller.selectMethod(IdentificationMethod.employeeNumber);
-      controller.appendKey('EMP-0100');
-      await controller.submitEmployeeNumber();
-      await controller.dismissPunchNotAllowed();
+    test(
+      'a disabled type without last punch uses the generic wording',
+      () async {
+        final api = FakeKioskApi(punchError: punchNotAllowedError());
+        final controller = makeController(api: api);
+        await controller.start();
+        controller.selectType(demoPunchTypes.first);
+        await controller.selectMethod(IdentificationMethod.employeeNumber);
+        controller.appendKey('EMP-0100');
+        await controller.submitEmployeeNumber();
+        await controller.dismissPunchNotAllowed();
 
-      final blocked = controller.options.firstWhere(
-        (option) => option.type == 'lunch_end',
-      );
-      controller.showBlockedOption(blocked);
+        final blocked = controller.options.firstWhere(
+          (option) => option.type == 'lunch_end',
+        );
+        controller.showBlockedOption(blocked);
 
-      expect(controller.punchNotAllowed?.message, 'No tienes una comida en curso.');
-      expect(
-        controller.punchNotAllowed?.title,
-        'No se pudo registrar ese movimiento',
-      );
+        expect(
+          controller.punchNotAllowed?.message,
+          'No tienes una comida en curso.',
+        );
+        expect(
+          controller.punchNotAllowed?.title,
+          'No se pudo registrar ese movimiento',
+        );
 
-      controller.dispose();
-    });
+        controller.dispose();
+      },
+    );
 
     test('face: a second tap during the capture sends one punch', () async {
       final api = FakeKioskApi()..gate = Completer<void>();
@@ -447,28 +544,30 @@ void main() {
       controller.dispose();
     });
 
-    test('a successful punch keeps the sequence until the overlay closes',
-        () async {
-      final controller = makeController();
-      await controller.start();
-      controller.selectType(demoPunchTypes.first);
-      await controller.selectMethod(IdentificationMethod.employeeNumber);
-      controller.appendKey('EMP-0001');
+    test(
+      'a successful punch keeps the sequence until the overlay closes',
+      () async {
+        final controller = makeController();
+        await controller.start();
+        controller.selectType(demoPunchTypes.first);
+        await controller.selectMethod(IdentificationMethod.employeeNumber);
+        controller.appendKey('EMP-0001');
 
-      await controller.submitEmployeeNumber();
+        await controller.submitEmployeeNumber();
 
-      expect(controller.lastResult, isNotNull);
-      expect(controller.options, hasLength(6));
-      expect(controller.punchNotAllowed, isNull);
+        expect(controller.lastResult, isNotNull);
+        expect(controller.options, hasLength(6));
+        expect(controller.punchNotAllowed, isNull);
 
-      await Future<void>.delayed(const Duration(milliseconds: 80));
+        await Future<void>.delayed(const Duration(milliseconds: 80));
 
-      expect(controller.lastResult, isNull);
-      expect(controller.options, isEmpty);
-      expect(controller.selectedType, isNull);
+        expect(controller.lastResult, isNull);
+        expect(controller.options, isEmpty);
+        expect(controller.selectedType, isNull);
 
-      controller.dispose();
-    });
+        controller.dispose();
+      },
+    );
   });
 
   group('location banner', () {
@@ -497,25 +596,27 @@ void main() {
       controller.dispose();
     });
 
-    test('requests the permission when only the permission is missing',
-        () async {
-      final location = FakeLocationService(permission: false);
-      final controller = makeController(location: location);
+    test(
+      'requests the permission when only the permission is missing',
+      () async {
+        final location = FakeLocationService(permission: false);
+        final controller = makeController(location: location);
 
-      await controller.start();
+        await controller.start();
 
-      expect(controller.locationPermissionMissing, isTrue);
+        expect(controller.locationPermissionMissing, isTrue);
 
-      await controller.enableLocation();
+        await controller.enableLocation();
 
-      expect(location.locationSettingsOpened, 0);
-      expect(location.permissionRequests, 1);
-      // Still denied, so the app settings page is the last resort.
-      expect(location.appSettingsOpened, 1);
-      expect(controller.locationPermissionMissing, isTrue);
+        expect(location.locationSettingsOpened, 0);
+        expect(location.permissionRequests, 1);
+        // Still denied, so the app settings page is the last resort.
+        expect(location.appSettingsOpened, 1);
+        expect(controller.locationPermissionMissing, isTrue);
 
-      controller.dispose();
-    });
+        controller.dispose();
+      },
+    );
 
     test('a permission granted in the OS clears the banner', () async {
       final location = FakeLocationService(permission: false);
@@ -568,5 +669,4 @@ void main() {
       controller.dispose();
     });
   });
-
 }

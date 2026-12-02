@@ -22,8 +22,10 @@ void main() {
 
       expect(error.isValidation, isTrue);
       expect(error.isUnreachable, isFalse);
-      expect(error.messageFor('employee_number'),
-          'El número de empleado no existe.');
+      expect(
+        error.messageFor('employee_number'),
+        'El número de empleado no existe.',
+      );
       expect(error.messageFor('type'), 'El tipo de fichaje no es válido.');
       expect(error.messageFor('unknown'), error.message);
     });
@@ -204,8 +206,71 @@ void main() {
       expect(rejection.lastRegisteredAt, '09:14');
       expect(rejection.typeLabel, 'Entrada');
       expect(rejection.options, hasLength(6));
+      // The identified collaborator travels with the rejection (§3.5).
+      expect(rejection.userName, 'Ana Torres');
+      expect(rejection.employeeNumber, 'EMP-0001');
+      expect(rejection.hasPerson, isTrue);
       // The server message already asks for another type: no repetition.
       expect(rejection.showsHint, isFalse);
+    });
+
+    test('reads the person from the nested user shape of older payloads', () {
+      final rejection = PunchNotAllowed.fromApiError(
+        ApiError.fromResponse(422, {
+          'code': ApiError.punchNotAllowedCode,
+          'type': 'check_in',
+          'user': {'name': 'Luis Ramos'},
+        }),
+      );
+
+      expect(rejection.userName, 'Luis Ramos');
+      expect(rejection.employeeNumber, isNull);
+      expect(rejection.hasPerson, isTrue);
+    });
+
+    test('falls back to the number typed on the keypad', () {
+      final rejection = PunchNotAllowed.fromApiError(
+        ApiError.fromResponse(422, {
+          'code': ApiError.punchNotAllowedCode,
+          'type': 'check_in',
+          'employee_number': null,
+        }),
+        employeeNumber: '100',
+      );
+
+      expect(rejection.userName, isEmpty);
+      expect(rejection.employeeNumber, '100');
+      expect(rejection.hasPerson, isTrue);
+    });
+
+    test('has no person block when nothing identifies the collaborator', () {
+      final rejection = PunchNotAllowed.fromApiError(
+        ApiError.fromResponse(422, {
+          'code': ApiError.punchNotAllowedCode,
+          'type': 'check_in',
+        }),
+      );
+
+      expect(rejection.userName, isEmpty);
+      expect(rejection.employeeNumber, isNull);
+      expect(rejection.hasPerson, isFalse);
+    });
+
+    test('keeps the person when re-opened from a disabled tile', () {
+      final first = PunchNotAllowed.fromApiError(punchNotAllowedError());
+      final again = PunchNotAllowed.fromOption(
+        sampleOptions[0],
+        options: sampleOptions,
+      );
+
+      expect(again.hasPerson, isFalse);
+
+      final withPerson = again.withPerson(first);
+      expect(withPerson.userName, 'Ana Torres');
+      expect(withPerson.employeeNumber, 'EMP-0001');
+      expect(withPerson.type, 'check_in');
+      // An already identified rejection is never overwritten.
+      expect(withPerson.withPerson(null), same(withPerson));
     });
 
     test('asks for another type when the message does not', () {
@@ -263,17 +328,17 @@ void main() {
   group('DeviceIdentity / GpsFix', () {
     test('omits empty device fields', () {
       expect(DeviceIdentity.unknown.toJson(), isEmpty);
-      expect(
-        const DeviceIdentity(key: 'abc', name: 'SM-T500').toJson(),
-        {'device_key': 'abc', 'device_name': 'SM-T500'},
-      );
+      expect(const DeviceIdentity(key: 'abc', name: 'SM-T500').toJson(), {
+        'device_key': 'abc',
+        'device_name': 'SM-T500',
+      });
     });
 
     test('sends accuracy only when known', () {
-      expect(
-        const GpsFix(latitude: 1.5, longitude: -2.5).toJson(),
-        {'latitude': 1.5, 'longitude': -2.5},
-      );
+      expect(const GpsFix(latitude: 1.5, longitude: -2.5).toJson(), {
+        'latitude': 1.5,
+        'longitude': -2.5,
+      });
       expect(
         const GpsFix(latitude: 1.5, longitude: -2.5, accuracy: 8).toJson(),
         {'latitude': 1.5, 'longitude': -2.5, 'location_accuracy': 8},

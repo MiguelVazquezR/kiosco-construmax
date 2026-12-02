@@ -162,16 +162,15 @@ class DioKioskApi implements KioskApi {
     switch (error.type) {
       case DioExceptionType.badResponse:
         final response = error.response;
-        return ApiError.fromResponse(
-          response?.statusCode ?? 0,
-          response?.data,
-        );
+        return ApiError.fromResponse(response?.statusCode ?? 0, response?.data);
       case DioExceptionType.cancel:
         return ApiError.unreachable('La solicitud fue cancelada.');
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
-        return ApiError.unreachable('El servidor tardó demasiado en responder.');
+        return ApiError.unreachable(
+          'El servidor tardó demasiado en responder.',
+        );
       case DioExceptionType.connectionError:
       case DioExceptionType.badCertificate:
       case DioExceptionType.unknown:

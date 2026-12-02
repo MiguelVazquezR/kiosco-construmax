@@ -14,8 +14,12 @@ class KioskDevice {
     final id = json['id'];
     return KioskDevice(
       id: id is int ? id : int.tryParse('$id') ?? 0,
-      name: '${json['name'] ?? ''}'.isEmpty ? 'Tablet Android' : '${json['name']}',
-      location: '${json['location'] ?? ''}'.isEmpty ? null : '${json['location']}',
+      name: '${json['name'] ?? ''}'.isEmpty
+          ? 'Tablet Android'
+          : '${json['name']}',
+      location: '${json['location'] ?? ''}'.isEmpty
+          ? null
+          : '${json['location']}',
     );
   }
 }
@@ -59,8 +63,7 @@ class KioskContext {
   final DateTime? serverTime;
   final String? timezone;
 
-  bool get hasAnyMethod =>
-      faceRecognitionEnabled || employeeNumberEnabled;
+  bool get hasAnyMethod => faceRecognitionEnabled || employeeNumberEnabled;
 
   String get deviceName => device?.name ?? 'Tablet Android';
   String? get deviceLocation => device?.location;
@@ -71,9 +74,7 @@ class KioskContext {
 
     if (rawTypes is Map) {
       for (final entry in rawTypes.entries) {
-        punchTypes.add(
-          PunchType(key: '${entry.key}', label: '${entry.value}'),
-        );
+        punchTypes.add(PunchType(key: '${entry.key}', label: '${entry.value}'));
       }
     }
 

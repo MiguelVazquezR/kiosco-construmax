@@ -188,6 +188,8 @@ Sigue mostrándose como hoy: `errors.<campo>[0]` en el banner del paso actual
   "code": "attendance_punch_not_allowed",
   "type": "check_in",
   "last_registered_at": "09:14",
+  "user_name": "Juan Pérez",
+  "employee_number": "EMP-0100",
   "options": [ /* las seis opciones, igual que en §3.3 */ ],
   "errors": { "type": ["Ya registraste tu entrada a las 09:14. Selecciona otro tipo de registro."] }
 }
@@ -199,6 +201,8 @@ Sigue mostrándose como hoy: `errors.<campo>[0]` en el banner del paso actual
 | `code` | string | Siempre `attendance_punch_not_allowed`. Es la señal para la app: **nunca** inferir por el status ni por el texto. |
 | `type` | string | Tipo de fichaje rechazado (`check_in`, `lunch_start`, …). |
 | `last_registered_at` | `HH:mm` \| `null` | Hora del último fichaje **de ese mismo tipo** hoy. `null` = nunca se registró, el rechazo es por orden. |
+| `user_name` | string \| `null` | Nombre del colaborador **identificado** para ese fichaje. La app lo muestra en el modal (§6.3); es la única fuente fiable cuando el fichaje fue por rostro. |
+| `employee_number` | string \| `null` | Número de empleado de ese colaborador (`null` si su perfil no tiene). Opcional: la app cae al número tecleado cuando no viene. |
 | `options` | array | Estado de los seis tipos: `type`, `label`, `allowed`, `reason`, `last_registered_at`. |
 | `errors.type` | string[] | Mismo mensaje, por compatibilidad con el mapeo de validación. |
 
@@ -327,11 +331,15 @@ Equivalente Flutter de `AttendanceAlreadyRegisteredDialog.vue`.
 | Título | si `last_registered_at != null` → `Ese registro ya se realizó`; si es `null` → `No se pudo registrar ese movimiento` |
 | Mensaje | `reason` de la opción rechazada; si no viene, `message` del 422; si tampoco, `Ese registro ya se realizó o no está disponible en este momento.` |
 | Chip (si hay `last_registered_at`) | `{label} · Registrado a las {HH:mm}` — `label` es el `label` del tipo rechazado |
+| Bloque de persona (si `user_name` o `employee_number`) | Recuadro `KioskColors.background` con borde `KioskColors.border`: `Persona detectada` en `KioskText.caption`, el nombre en 20/w700 y `N.º {employee_number}` en `KioskText.secondary`. **No se dibuja** si el 422 no identifica a nadie (backend antiguo + fichaje por rostro): nunca se inventa un nombre |
 | Ayuda | `Selecciona otro tipo de registro para continuar.`, **solo** si el mensaje no contiene ya `selecciona otro` (comparación en minúsculas, igual que el web) |
-| Botón (ancho completo, `danger`) | `Elegir otro registro` |
+| Botón primario (ancho completo, `danger`) | `Elegir otro registro` → vuelve al paso 1 **manteniendo** la secuencia diaria: los tipos no permitidos siguen atenuados, igual que el kiosco web |
+| Botón secundario (ancho completo, `OutlinedButton`) | `Volver al inicio` → espera **prístina**: limpia la secuencia (`options` vacío), tipo, método y número, así que ningún tipo queda atenuado |
 
-Al cerrarlo: se limpian tipo seleccionado, método, número tecleado y cámara, y la
-pantalla queda en el paso 1.
+Ambos botones dejan la pantalla en el paso 1; la diferencia es que
+`Elegir otro registro` conserva el estado diario como pista y `Volver al inicio`
+lo descarta por completo. En los dos casos se limpian el tipo seleccionado, el
+método, el número tecleado y la cámara.
 
 ### 6.4 Banner o modal: qué se usa en cada caso
 
@@ -342,6 +350,35 @@ pantalla queda en el paso 1.
 | Validación (`employee_number`, `face`, `photo`, `user`, `latitude`, `longitude`) | **Banner** del paso actual (sin cambios) |
 | `429` | **Banner** con el mensaje de throttle (sin cambios) |
 | `5xx` / sin red | Pantalla `unreachable` (sin cambios) |
+
+### 6.5 Barra de persona identificada en el paso 1 (widget nuevo)
+
+`Elegir otro registro` devuelve al paso 1 y cierra el modal, así que el kiosco
+se quedaba sin mostrar a quién pertenece el rechazo. El paso 1 lo recuerda con
+una barra encima del título `1. Elige el tipo de fichaje`:
+
+| Elemento | Valor |
+|---|---|
+| Fondo | `KioskColors.brandSoft` con borde `KioskColors.border` (`KioskRadius.bannerRadius`) |
+| Icono | `Icons.person_rounded` en `brand`, 22 px |
+| Rótulo | `Persona detectada` en `KioskText.caption` |
+| Nombre | `{user_name}` en `KioskText.optionTitle` (17/w700) |
+| Número | `N.º {employee_number}` en `KioskText.secondary`, solo si viene |
+| Botón | `No registrar nada` (`TextButton.icon` con `Icons.close_rounded`) → espera **prístina**: limpia la persona, la secuencia (`options` vacío), el tipo, el método y el número, igual que `Volver al inicio` del modal §6.3 |
+
+Reglas:
+
+* Solo se dibuja si el último rechazo identificó a alguien (`hasPerson`); nunca
+  se inventa un nombre.
+* Se oculta mientras el modal §6.3 está abierto, para que no haya dos bloques
+  de persona a la vez.
+* Se descarta sola al fichar con éxito, al ir a `unreachable` y al reiniciar
+  (`start()`).
+* Adaptación: si la columna de tipos no tiene altura suficiente para la barra
+  más las seis tarjetas (pantallas cortas), la barra se dibuja arriba de la
+  columna de identificación en lugar de arriba del título; el orden y el texto
+  no cambian.
+* Ancho < 520 px: el botón baja a su propia línea, alineado a la derecha.
 
 ---
 
@@ -492,6 +529,17 @@ class PunchNotAllowed {
   }
 }
 ```
+
+Añadido al implementar (el backend ya envía a quién pertenece el rechazo):
+
+- `String userName` (`''` por defecto) y `String? employeeNumber`, más
+  `bool get hasPerson` — `userName.isNotEmpty || employeeNumber?.isNotEmpty`.
+- `PunchNotAllowed.fromApiError(ApiError error, {String? employeeNumber})`: lee
+  `user_name`, luego `user['name']` y por último `data['user_name']`; el número
+  sale de `employee_number` y, si no viene, del argumento (el tecleado en el
+  kiosco, para que un backend antiguo igual muestre algo).
+- `PunchNotAllowed withPerson(PunchNotAllowed? previous)`: conserva la persona
+  identificada al reabrir el modal desde un tipo atenuado.
 
 ### 7.3 `lib/data/models/api_error.dart` — añadir `code` y `responseData`
 
@@ -920,6 +968,16 @@ class AlreadyRegisteredOverlay extends StatelessWidget {
 }
 ```
 
+Añadido al implementar:
+
+- Nuevo parámetro obligatorio `required VoidCallback onClose` (botón
+  `Volver al inicio`), junto al `onDismiss` de `Elegir otro registro`.
+- Widget privado `_PersonBlock(rejection)`, dibujado justo debajo del título y
+  **solo** si `rejection.hasPerson`: recuadro `KioskColors.background` con borde
+  `KioskColors.border` y radio `KioskRadius.bannerRadius`, padding
+  `md`/`sm`, con la leyenda `Persona detectada` (`KioskText.caption`), el nombre
+  a 20/w700 y `N.º {employee_number}` en `KioskText.secondary`.
+
 ### 7.8 Nuevo `lib/ui/widgets/processing_overlay.dart`
 
 ```dart
@@ -1101,7 +1159,37 @@ Y la instancia de `PunchTypeGrid` (líneas 258-263):
               ),
 ```
 
-### 7.12 `lib/config/kiosk_config.dart`
+### 7.12 Nuevo `lib/ui/widgets/identified_person_bar.dart` — barra del paso 1
+
+Widget presentacional (§6.5). No conoce el controlador: recibe el rechazo y un
+`VoidCallback?`.
+
+```dart
+class IdentifiedPersonBar extends StatelessWidget {
+  const IdentifiedPersonBar({
+    super.key,
+    required this.person,
+    required this.onCancel,
+  });
+
+  /// La persona identificada, tal como la reportó el servidor.
+  final PunchNotAllowed person;
+
+  /// `No registrar nada`. `null` deshabilita el botón mientras viaja una
+  /// petición.
+  final VoidCallback? onCancel;
+
+  static const String caption = 'Persona detectada';
+  static const String cancelLabel = 'No registrar nada';
+}
+```
+
+* `Row`: icono + nombre/número + botón. Con ancho < 520 px el botón baja a su
+  propia línea alineado a la derecha (`Column` + `Align`).
+* El nombre y el número van en un `Wrap` para que el número caiga a la
+  segunda línea en vez de desbordar.
+
+### 7.13 `lib/config/kiosk_config.dart`
 
 Sin cambios: `successOverlayDuration` (7 s) ya existe y se reutiliza tal cual.
 
@@ -1122,8 +1210,13 @@ Sin cambios: `successOverlayDuration` (7 s) ya existe y se reutiliza tal cual.
 | Rechazo · título sin hora | `No se pudo registrar ese movimiento` |
 | Rechazo · mensaje de respaldo | `Ese registro ya se realizó o no está disponible en este momento.` |
 | Rechazo · chip | `{label} · Registrado a las {HH:mm}` |
+| Rechazo · persona detectada | `Persona detectada` |
+| Rechazo · número de empleado | `N.º {employee_number}` |
 | Rechazo · ayuda | `Selecciona otro tipo de registro para continuar.` |
-| Rechazo · botón | `Elegir otro registro` |
+| Rechazo · botón principal | `Elegir otro registro` |
+| Rechazo · botón secundario | `Volver al inicio` |
+| Paso 1 · barra de persona | `Persona detectada` + `{user_name}` + `N.º {employee_number}` |
+| Paso 1 · barra · botón | `No registrar nada` |
 
 ---
 
@@ -1174,6 +1267,29 @@ Devuelve exactamente lo mismo que hoy devuelve
 `Payroll\KioskController::punchNotAllowedResponse()` (línea 452), así que los dos
 kioscos comparten contrato. Opcional: que ese método privado delegue en esta
 acción para no duplicar el array; no es obligatorio, el kiosco web ya funciona.
+
+**Añadido después (12-nov-2026, mismo día):** el payload incorpora
+`'user_name' => $exception->userName` y
+`'employee_number' => $exception->employeeNumber`, y **el array duplicado de
+`Payroll\KioskController::punchNotAllowedResponse()` recibió las mismas dos
+claves** para que ambos kioscos sigan viendo el mismo contrato. El origen es
+`AttendancePunchPolicy::ensureCanRegister()`, que ya tenía el `User` resuelto:
+
+```php
+throw new AttendancePunchNotAllowedException(
+    $type,
+    $option['reason'] ?? 'Este registro no está permitido en este momento.',
+    $option['last_registered_at'],
+    $options->values()->all(),
+    $user->name,
+    $user->payrollProfile?->employee_number,
+);
+```
+
+La excepción solo añadió dos parámetros **opcionales** al final de su
+constructor (`?string $userName = null`, `?string $employeeNumber = null`), así
+que ninguna llamada existente cambió. El perfil se resuelve únicamente en la
+rama de rechazo: el camino feliz no paga ninguna consulta extra.
 
 ### 9.2 `app/Http/Controllers/Api/V1/KioskController.php` — capturar la excepción
 
@@ -1365,7 +1481,7 @@ fakes y harness).
 |---|---|
 | `test/models_test.dart` | `PunchOption.fromJson` y `listFromJson` (lista vacía, `allowed` ausente, `reason` null). `PunchNotAllowed.fromApiError` con el JSON de §3.5: `title`, `message`, `typeLabel`, `lastRegisteredAt`, `options.length == 6` y `showsHint == false` cuando el mensaje ya dice "selecciona otro". `PunchNotAllowed.fromOption` para un tile bloqueado. `PunchResult.fromJson` con y sin `options`. `ApiError.fromResponse(422, …)` expone `code` e `isPunchNotAllowed`. |
 | `test/kiosk_controller_test.dart` | (1) Un `422` con `code` deja `punchNotAllowed != null`, `errorMessage == null`, `selectedType == null`, `options` actualizado e `isSubmitting == false`. (2) Doble `submitEmployeeNumber()` con un `Completer` sin resolver ⇒ `api.punch` invocado **una** sola vez. (3) `dismissPunchNotAllowed()` limpia todo y vuelve a "en espera". (4) `showBlockedOption()` no hace HTTP. (5) Tras un `200` con `options`, `controller.options` se actualiza y el timer de 7 s limpia la selección. |
-| `test/kiosk_screen_test.dart` | Con `punchNotAllowed` activo se ve `Ese registro ya se realizó`, `Registrado a las 09:14` y el botón `Elegir otro registro`. Con `isSubmitting` se ve `Procesando tu registro…`. Con `lastResult` se ve `¡Registro exitoso!` y `Cerrar`. |
+| `test/kiosk_screen_test.dart` | Con `punchNotAllowed` activo se ve `Ese registro ya se realizó`, `Registrado a las 09:14` y el botón `Elegir otro registro`. Con `isSubmitting` se ve `Procesando tu registro…`. Con `lastResult` se ve `¡Registro exitoso!` y `Cerrar`. Tras `Elegir otro registro`, el paso 1 sigue mostrando `Persona detectada`, `Ana Torres`, `N.º EMP-0001` y `No registrar nada` arriba del título, y el botón deja la espera prístina sin tipos atenuados. |
 | `test/kiosk_api_test.dart` | El `422` con `code` se propaga como `ApiError` con `isPunchNotAllowed == true` (usar el mock de Dio que ya está en `test/support/fakes.dart`). |
 
 Comandos de verificación:
@@ -1395,7 +1511,8 @@ flutter test
 
 - [ ] Un segundo `check_in` del mismo día responde `422` con
       `code: attendance_punch_not_allowed`, `type`, `last_registered_at`,
-      `options` (seis elementos) y `errors.type`.
+      `user_name`, `employee_number`, `options` (seis elementos) y
+      `errors.type`.
 - [ ] El `200` de `/punch` y `/face-punch` incluye `options` (seis elementos).
 - [ ] `php artisan test --filter=ApiKioskTest` pasa.
 - [ ] `php artisan test --filter=KioskAttendanceTest` sigue pasando (kiosco web
@@ -1410,9 +1527,16 @@ flutter test
       `Siguiente sugerido: …`, botón `Cerrar` y cierre automático a los 7 s.
 - [ ] Un fichaje por rostro muestra
       `Identificado por rostro · 98.42% de coincidencia`.
-- [ ] Un duplicado muestra el modal rojo con el motivo del servidor, el chip
-      `Entrada · Registrado a las 09:14`, la ayuda (solo si aplica) y el botón
-      `Elegir otro registro`; al cerrarlo se vuelve al paso 1 limpio.
+- [ ] Un duplicado muestra el modal rojo con el motivo del servidor, el nombre
+      de la persona detectada (`Ana Torres` y `N.º EMP-0001`), el chip
+      `Entrada · Registrado a las 09:14`, la ayuda (solo si aplica) y los botones
+      `Elegir otro registro` y `Volver al inicio`.
+- [ ] `Elegir otro registro` vuelve al paso 1 con los tipos no permitidos
+      atenuados; `Volver al inicio` deja la espera prístina, sin ningún tipo
+      atenuado, y un tap en `Entrada` abre el paso 2 sin petición HTTP.
+- [ ] En el paso 1, arriba de `1. Elige el tipo de fichaje`, siguen visibles el
+      nombre y el `N.º {employee_number}` de la persona detectada, con el botón
+      `No registrar nada` que devuelve la espera prístina.
 - [ ] Los tipos no permitidos se ven atenuados y al tocarlos muestran el mismo
       modal **sin** petición HTTP.
 - [ ] Los errores de validación siguen saliendo en banner; `429` y `5xx`/sin red

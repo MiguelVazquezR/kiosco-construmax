@@ -72,6 +72,10 @@ class KioskController extends ChangeNotifier {
   PunchResult? _lastResult;
   List<PunchOption> _options = const [];
   PunchNotAllowed? _punchNotAllowed;
+
+  /// Last rejection the dialog showed. Kept after "Elegir otro registro" so a
+  /// dimmed tile can still name the collaborator the punch belonged to.
+  PunchNotAllowed? _lastRejection;
   FaceCamera? _camera;
   bool _cameraReady = false;
   bool _isLocating = false;
@@ -100,6 +104,11 @@ class KioskController extends ChangeNotifier {
 
   /// Set while the "already registered" dialog is on screen (§6.3).
   PunchNotAllowed? get punchNotAllowed => _punchNotAllowed;
+
+  /// Collaborator the last rejection identified. It outlives the dialog, so the
+  /// step-1 header can still name who is being registered after "Elegir otro
+  /// registro" (§6.5).
+  PunchNotAllowed? get identifiedPerson => _lastRejection;
   FaceCamera? get camera => _camera;
   bool get cameraReady => _cameraReady;
   bool get isLocating => _isLocating;
@@ -123,8 +132,7 @@ class KioskController extends ChangeNotifier {
   /// instead of being locked to the employee number.
   bool get faceAvailable => _context != null;
   bool get faceConfigured => _context?.faceRecognitionEnabled ?? false;
-  bool get employeeNumberEnabled =>
-      _context?.employeeNumberEnabled ?? false;
+  bool get employeeNumberEnabled => _context?.employeeNumberEnabled ?? false;
 
   /// `ping` + `bootstrap`, then the kiosk is ready. Called on start-up, on
   /// every automatic retry and from the `unreachable` view.
@@ -134,6 +142,7 @@ class KioskController extends ChangeNotifier {
     _status = KioskStatus.checking;
     _error = null;
     _punchNotAllowed = null;
+    _lastRejection = null;
     _options = const [];
     _notify();
 
@@ -383,6 +392,7 @@ class KioskController extends ChangeNotifier {
       final result = await send(fix);
       _isSubmitting = false;
       _punchNotAllowed = null;
+      _lastRejection = null;
       _lastResult = result;
       if (result.options.isNotEmpty) _options = result.options;
       _notify();
@@ -398,7 +408,12 @@ class KioskController extends ChangeNotifier {
       }
 
       if (error.isPunchNotAllowed) {
-        await _showPunchNotAllowed(PunchNotAllowed.fromApiError(error));
+        await _showPunchNotAllowed(
+          PunchNotAllowed.fromApiError(
+            error,
+            employeeNumber: _employeeNumber.trim(),
+          ),
+        );
         return;
       }
 
@@ -428,6 +443,7 @@ class KioskController extends ChangeNotifier {
     _overlayTimer?.cancel();
     _lastResult = null;
     _punchNotAllowed = rejection;
+    _lastRejection = rejection;
     if (rejection.options.isNotEmpty) _options = rejection.options;
     _selectedType = null;
     _error = null;
@@ -435,7 +451,8 @@ class KioskController extends ChangeNotifier {
     _notify();
   }
 
-  /// Button "Elegir otro registro" of the rejection dialog.
+  /// Button "Elegir otro registro" of the rejection dialog: back to step 1 with
+  /// the dimmed types still visible, so the collaborator can see what is left.
   Future<void> dismissPunchNotAllowed() async {
     _punchNotAllowed = null;
     _selectedType = null;
@@ -444,12 +461,35 @@ class KioskController extends ChangeNotifier {
     _notify();
   }
 
+  /// Button "Volver al inicio" of the rejection dialog: restores the pristine
+  /// waiting view, dropping the dimmed types the rejected punch left behind.
+  Future<void> closePunchNotAllowed() async {
+    _punchNotAllowed = null;
+    _lastRejection = null;
+    _selectedType = null;
+    _options = const [];
+    _error = null;
+    await _clearIdentification();
+    _notify();
+  }
+
+  /// Button "No registrar nada" of the identified-person bar (§6.5): drops the
+  /// collaborator the rejection named and restores the pristine waiting view,
+  /// so the next person does not register onto someone else's record.
+  Future<void> cancelIdentifiedPerson() async {
+    if (_isSubmitting) return;
+    await closePunchNotAllowed();
+  }
+
   /// Tapping a disabled punch type: the same dialog the server would return,
   /// without spending a request.
   void showBlockedOption(PunchOption option) {
     if (_isSubmitting) return;
 
-    _punchNotAllowed = PunchNotAllowed.fromOption(option, options: _options);
+    _punchNotAllowed = PunchNotAllowed.fromOption(
+      option,
+      options: _options,
+    ).withPerson(_lastRejection);
     _selectedType = null;
     _error = null;
     _notify();

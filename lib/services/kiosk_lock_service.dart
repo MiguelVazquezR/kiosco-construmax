@@ -5,7 +5,9 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 /// screen always on while the kiosk view is mounted, and the optional
 /// "screen pinning" / lock task mode implemented in `MainActivity.kt`.
 class KioskLockService {
-  const KioskLockService({this.enableLockTask = KioskLockService.lockTaskByDefault});
+  const KioskLockService({
+    this.enableLockTask = KioskLockService.lockTaskByDefault,
+  });
 
   /// Lock task mode can only be entered silently on a device-owner tablet;
   /// anywhere else Android shows a confirmation dialog, so it is opt-in:
